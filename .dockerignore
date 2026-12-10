@@ -12,10 +12,11 @@ venv/
 .DS_Store
 *.zip
 *.tar.gz
-README.md
 docs/
-tests/
 .vscode
 .idea
 .env
 *.log
+.pytest_cache/
+.github/
+tests/
