@@ -1,5 +1,6 @@
 from typing import Any, Dict, List, Optional
-from inference_engine import run_triage, FiredRule
+from inference_engine import infer, FiredRule
+from knowledge_base import RULES
 from explanation import full_explanation
 from working_memory import WorkingMemory
 
@@ -46,15 +47,7 @@ def triage(
     ------
     ValueError   : If numeric inputs are outside plausible ranges.
     """
-    # Run inference
-    fired: List[FiredRule] = run_triage(
-        symptoms     = symptoms or {},
-        heart_rate   = heart_rate,
-        oxygen_level = oxygen_level,
-        background   = background or {},
-    )
-
-    # Collect active facts for explanation
+    # Build the fact store once, then run forward chaining over it.
     mem = WorkingMemory()
     mem.load(
         symptoms     = symptoms or {},
@@ -62,6 +55,7 @@ def triage(
         oxygen_level = oxygen_level,
         background   = background or {},
     )
+    fired: List[FiredRule] = infer(RULES, mem)
     active = mem.active_facts()
 
     # Build response
@@ -85,7 +79,6 @@ def triage(
 
 
 if __name__ == "__main__":
-    import json
 
     SEPARATOR = "-" * 60
 

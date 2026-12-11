@@ -7,7 +7,7 @@
 - [ ] Port is configurable via environment variables
 - [ ] `DEBUG=False` in production
 - [ ] All imports work correctly
-- [ ] `index.html` is in same directory as `server.py`
+- [ ] `public/index.html` exists (served by `server.py`)
 - [ ] No hardcoded secrets or API keys
 - [ ] All file paths use relative paths (not absolute)
 - [ ] Error handling implemented
@@ -28,7 +28,7 @@
   ```
   medical-diagnosis-kbs/
   ├── server.py
-  ├── index.html
+  ├── public/index.html
   ├── *.py (all source files)
   ├── requirements.txt
   ├── Procfile (for Heroku)

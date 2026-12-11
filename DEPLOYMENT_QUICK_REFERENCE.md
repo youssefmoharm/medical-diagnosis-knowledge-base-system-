@@ -99,7 +99,7 @@ cat requirements.txt
 # Should include: flask, flask-cors, gunicorn ✓
 
 # 4. Verify files
-ls -la server.py index.html
+ls -la server.py public/index.html
 # Both should exist ✓
 
 # 5. Check server.py
@@ -115,7 +115,7 @@ grep "host=" server.py
 |----------|-------|
 | **Heroku** | Procfile, runtime.txt, requirements.txt |
 | **Docker** | Dockerfile, .dockerignore, requirements.txt |
-| **All** | requirements.txt, server.py, index.html |
+| **All** | requirements.txt, server.py, public/index.html |
 
 ---
 
@@ -144,7 +144,7 @@ heroku config:set FLASK_ENV=production
 |-------|-----|
 | Port in use | `lsof -i :5000` then `kill -9 PID` |
 | Module not found | `pip install -r requirements.txt` |
-| index.html not found | Put in same dir as `server.py` |
+| index.html not found | It must be at `public/index.html` |
 | localhost not working | Use `0.0.0.0` instead |
 | 502 Bad Gateway | Check application logs |
 | CORS error | Add `CORS(app)` to server.py |
