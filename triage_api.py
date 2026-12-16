@@ -16,6 +16,21 @@ def _fired_to_dict(fr: FiredRule) -> Dict[str, Any]:
     }
 
 
+def _evaluate(facts: Dict[str, bool]) -> List[Dict[str, Any]]:
+    """Per-rule match detail: which conditions held, which were missing, what blocked it."""
+    rows = []
+    for rule in RULES:
+        met = [c for c in rule.conditions if facts.get(c, False)]
+        rows.append({
+            "rule_id"   : rule.rule_id,
+            "met"       : met,
+            "missing"   : [c for c in rule.conditions if c not in met],
+            "blocked_by": [c for c in rule.excluded_conditions if facts.get(c, False)],
+            "fired"     : rule.matches(facts),
+        })
+    return rows
+
+
 def triage(
     symptoms     : Dict[str, bool],
     heart_rate   : Optional[int] = None,
@@ -65,6 +80,7 @@ def triage(
             "primary"     : None,
             "alternatives": [],
             "active_facts": active,
+            "evaluation"  : _evaluate(mem.facts),
             "explanation" : full_explanation([], active),
         }
 
@@ -73,6 +89,7 @@ def triage(
         "primary"     : _fired_to_dict(fired[0]),
         "alternatives": [_fired_to_dict(fr) for fr in fired[1:]],
         "active_facts": active,
+        "evaluation"  : _evaluate(mem.facts),
         "explanation" : full_explanation(fired, active),
     }
 

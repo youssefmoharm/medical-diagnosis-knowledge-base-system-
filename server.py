@@ -136,6 +136,12 @@ def index():
     return send_from_directory(PUBLIC_DIR, "index.html")
 
 
+# On Vercel, public/ is served by the CDN; this route covers local runs and Docker.
+@app.get("/assets/<path:name>")
+def assets(name: str):
+    return send_from_directory(PUBLIC_DIR / "assets", name)
+
+
 @app.get("/api/health")
 def health():
     return jsonify({"status": "healthy", "service": "medtriage", "rules": len(RULES)})
@@ -185,6 +191,7 @@ def run_triage():
             # Structured fields for API clients
             "status": result["status"],
             "active_facts": result["active_facts"],
+            "evaluation": result["evaluation"],
             "disclaimer": DISCLAIMER,
         }
     )
