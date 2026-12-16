@@ -100,3 +100,21 @@ def test_unknown_api_route_is_json_404(client):
 def test_security_headers(client):
     res = client.get("/api/health")
     assert res.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_evaluation_explains_every_rule(client):
+    data = client.post(
+        "/api/triage", json={"symptoms": {"headache": True, "nausea": True, "fever": True}}
+    ).get_json()
+    rows = {row["rule_id"]: row for row in data["evaluation"]}
+    assert len(rows) == 10
+    # Migraine has both conditions but is blocked by fever.
+    assert rows["R03"]["missing"] == [] and rows["R03"]["blocked_by"] == ["fever"]
+    assert not rows["R03"]["fired"]
+    # Meningitis is one condition short.
+    assert rows["R08"]["missing"] == ["light_sensitivity"]
+
+
+def test_static_assets_served(client):
+    for path in ("/assets/app.js", "/assets/styles.css"):
+        assert client.get(path).status_code == 200
