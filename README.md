@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/youssefmoharm/medical-diagnosis-knowledge-base-system-/actions/workflows/ci.yml/badge.svg)](https://github.com/youssefmoharm/medical-diagnosis-knowledge-base-system-/actions/workflows/ci.yml)
 
-Live: LIVE_URL
+Live: https://medtriage-eta.vercel.app
 
 A small rule-based expert system for triage, built for a knowledge-based systems course. You enter symptoms, vitals and history; the engine forward-chains over 10 IF-THEN rules, picks one conclusion when several fire, and shows for every rule which conditions were met.
 
@@ -35,7 +35,7 @@ Or with Docker: `docker build -t medtriage . && docker run -p 5000:5000 medtriag
 `POST /api/triage`
 
 ```bash
-curl -s LIVE_URL/api/triage -H 'Content-Type: application/json' -d '{
+curl -s https://medtriage-eta.vercel.app/api/triage -H 'Content-Type: application/json' -d '{
   "symptoms": {"chest_pain": true, "sweating": true, "dizziness": true},
   "vitals":   {"heart_rate": 130},
   "history":  {"history_of_heart_disease": true}
