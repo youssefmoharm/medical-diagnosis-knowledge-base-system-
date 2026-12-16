@@ -287,6 +287,8 @@ function showPending() {
   );
   setGauge(0);
   $("#g-num").textContent = "–";
+  $("#facts").hidden = true;
+  $("#explain").hidden = true;
 }
 
 function showVerdict(data) {
