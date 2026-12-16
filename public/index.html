@@ -3,95 +3,119 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>medtriage</title>
-  <meta name="description" content="Rule-based triage expert system: forward chaining over 10 production rules, conflict resolution by urgency and confidence, and a per-rule match trace.">
+  <title>MedTriage — rule-based triage</title>
+  <meta name="description" content="A forward-chaining expert system for triage. Enter a case and watch the engine test all ten rules, resolve conflicts and explain its answer.">
+  <meta name="theme-color" content="#f4f1ea">
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/styles.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-  <header class="bar">
-    <span class="wordmark">medtriage</span>
-    <span class="muted small">rule-based triage, forward chaining</span>
-    <nav class="bar-links" aria-label="Links">
+  <header class="masthead">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <p class="brand-name">MedTriage</p>
+        <p class="brand-sub">Forward-chaining triage over ten clinical rules</p>
+      </div>
+    </div>
+
+    <div class="monitor" aria-label="Vitals monitor">
+      <div class="channel">
+        <span class="ch-label">ECG · II</span>
+        <canvas id="ecg" aria-hidden="true"></canvas>
+        <div class="readout hr"><span class="ro-label">HR</span><output id="hr-out">--</output><span class="ro-unit">bpm</span></div>
+      </div>
+      <div class="channel">
+        <span class="ch-label">Pleth</span>
+        <canvas id="pleth" aria-hidden="true"></canvas>
+        <div class="readout spo2"><span class="ro-label">SpO₂</span><output id="spo2-out">--</output><span class="ro-unit">%</span></div>
+      </div>
+    </div>
+
+    <nav class="links" aria-label="Links">
       <a href="/api/rules" target="_blank" rel="noopener">API</a>
       <a href="https://github.com/youssefmoharm/medical-diagnosis-knowledge-base-system-" target="_blank" rel="noopener">Source</a>
     </nav>
   </header>
 
-  <div class="layout">
-    <form id="case" class="side" aria-label="Patient case">
-      <div class="side-section">
-        <h2>Examples</h2>
-        <ul id="examples" class="examples"></ul>
-      </div>
+  <div class="page">
+    <form id="case" class="intake" aria-label="Patient case" novalidate>
+      <section class="panel">
+        <h2><span class="step">01</span> Load a case</h2>
+        <div id="examples" class="cases"></div>
+      </section>
 
-      <fieldset class="side-section">
-        <legend>Symptoms</legend>
-        <div id="symptoms" class="checks"></div>
-      </fieldset>
+      <section class="panel">
+        <h2><span class="step">02</span> Symptoms</h2>
+        <div id="symptoms" class="chips"></div>
+      </section>
 
-      <fieldset class="side-section">
-        <legend>Vitals</legend>
-        <div class="vitals">
-          <label for="heart_rate">Heart rate <span class="muted">bpm</span></label>
+      <section class="panel">
+        <h2><span class="step">03</span> Vitals</h2>
+        <div class="vital">
+          <label for="heart_rate">Heart rate</label>
           <input id="heart_rate" name="heart_rate" type="number" inputmode="numeric" min="20" max="300" step="1" placeholder="—">
-          <label for="spo2">SpO₂ <span class="muted">%</span></label>
+          <span class="unit">bpm</span>
+          <input id="heart_rate_range" type="range" min="30" max="200" value="72" aria-label="Heart rate slider" tabindex="-1">
+          <p class="hint">Above 100 asserts <code>high_heart_rate</code></p>
+        </div>
+        <div class="vital">
+          <label for="spo2">SpO₂</label>
           <input id="spo2" name="spo2" type="number" inputmode="numeric" min="50" max="100" step="1" placeholder="—">
+          <span class="unit">%</span>
+          <input id="spo2_range" type="range" min="70" max="100" value="98" aria-label="SpO2 slider" tabindex="-1">
+          <p class="hint">Below 94 asserts <code>low_oxygen_level</code></p>
         </div>
-        <p class="muted small">&gt;100 bpm sets <code>high_heart_rate</code>; &lt;94% sets <code>low_oxygen_level</code>.</p>
-      </fieldset>
+      </section>
 
-      <fieldset class="side-section">
-        <legend>History</legend>
-        <div id="history" class="checks"></div>
-      </fieldset>
+      <section class="panel">
+        <h2><span class="step">04</span> History</h2>
+        <div id="history" class="chips"></div>
+      </section>
 
-      <div class="side-section side-foot">
-        <div class="actions">
-          <button type="submit" id="run">Run triage</button>
-          <button type="reset" class="linkish">Clear</button>
-        </div>
-        <p id="form-error" class="err small" role="alert"></p>
+      <div class="run-bar">
+        <button type="submit" id="run" class="run"><span>Run inference</span></button>
+        <button type="reset" class="clear">Clear</button>
+        <p id="form-error" class="error" role="alert"></p>
       </div>
     </form>
 
-    <main class="main">
-      <section id="result" class="result" aria-live="polite">
-        <p class="muted">Tick symptoms on the left (or pick an example) and run. The engine matches every rule against the facts, ranks the ones that fire by urgency then confidence, and shows why each rule did or didn't fire.</p>
-      </section>
-
-      <section class="block">
-        <h2>Rule evaluation</h2>
-        <div class="grid-wrap">
-          <table>
-            <thead>
-              <tr><th>Rule</th><th>Conclusion</th><th>Urgency</th><th class="n">Conf.</th><th>Conditions</th><th>Result</th></tr>
-            </thead>
-            <tbody id="rules"><tr><td colspan="6" class="muted">loading…</td></tr></tbody>
-          </table>
+    <main class="output">
+      <section id="verdict" class="verdict is-empty" aria-live="polite">
+        <div class="verdict-band"></div>
+        <div class="verdict-body">
+          <p class="verdict-kicker">Awaiting case</p>
+          <h1 class="verdict-title">Pick a case or tick some symptoms.</h1>
+          <p class="verdict-action">The engine will test every rule against the facts, rank the ones that fire by urgency and then confidence, and show its working below.</p>
         </div>
-        <p class="muted small legend">
-          <span class="cond met">met</span> <span class="cond missing">missing</span> <span class="cond blocked">excluded fact present</span>
-        </p>
+        <div class="gauge" aria-hidden="true">
+          <svg viewBox="0 0 120 120"><circle class="g-track" cx="60" cy="60" r="52"/><circle class="g-fill" cx="60" cy="60" r="52"/></svg>
+          <div class="g-text"><span id="g-num">–</span><small>confidence</small></div>
+        </div>
       </section>
 
-      <footer class="foot muted small">
-        Teaching project for knowledge-based systems. Not a medical device and not medical advice.
-      </footer>
+      <section class="facts-row" id="facts" hidden></section>
+
+      <section class="inference">
+        <div class="inference-head">
+          <h2>Inference trace</h2>
+          <p id="trace-status" class="trace-status">10 rules loaded</p>
+        </div>
+        <ol id="rules" class="rules"></ol>
+        <p class="legend"><span class="c met">met</span><span class="c">missing</span><span class="c not blocked">excluded fact present</span></p>
+      </section>
+
+      <section class="explain" id="explain" hidden>
+        <div class="tabs" role="tablist"></div>
+        <div class="panes"></div>
+      </section>
+
+      <footer class="foot">Teaching project in knowledge-based systems. Not a medical device and not medical advice.</footer>
     </main>
   </div>
-
-  <template id="result-tpl">
-    <div class="verdict">
-      <span class="urgency"></span>
-      <h1 class="diagnosis"></h1>
-      <span class="meta mono"></span>
-    </div>
-    <p class="action"></p>
-    <p class="facts small"></p>
-    <div class="tabs" role="tablist"></div>
-    <div class="panes"></div>
-  </template>
 </body>
 </html>
