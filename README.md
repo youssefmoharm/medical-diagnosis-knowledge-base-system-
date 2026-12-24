@@ -57,3 +57,11 @@ Vercel serves `public/` from its CDN and runs the Flask app from `app.py` as a P
 - 10 rules is a teaching-sized knowledge base.
 - Facts are true/false only; severity, duration and onset aren't modelled.
 - Confidence values are fixed per rule, not calibrated probabilities.
+
+## My role
+
+I built this on my own. I used an AI coding assistant (Claude) along the way, as the commit history shows.
+
+## Licence
+
+[MIT](LICENSE)
