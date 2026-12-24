@@ -1,6 +1,8 @@
 """HTTP-level tests for the Flask API."""
 import pytest
 
+from knowledge_base import DERIVATION_RULES, RULES
+
 
 def test_health(client):
     res = client.get("/api/health")
@@ -16,8 +18,8 @@ def test_index_serves_ui(client):
 
 def test_rules(client):
     rules = client.get("/api/rules").get_json()
-    assert len(rules) == 10
-    assert {"id", "diagnosis", "urgency", "conditions", "confidence", "action"} <= rules[0].keys()
+    assert len(rules) == len(RULES)
+    assert {"id", "diagnosis", "urgency", "conditions", "confidence", "action", "category"} <= rules[0].keys()
 
 
 def test_triage_matches_ui_contract(client):
@@ -107,7 +109,7 @@ def test_evaluation_explains_every_rule(client):
         "/api/triage", json={"symptoms": {"headache": True, "nausea": True, "fever": True}}
     ).get_json()
     rows = {row["rule_id"]: row for row in data["evaluation"]}
-    assert len(rows) == 10
+    assert len(rows) == len(RULES)
     # Migraine has both conditions but is blocked by fever.
     assert rows["R03"]["missing"] == [] and rows["R03"]["blocked_by"] == ["fever"]
     assert not rows["R03"]["fired"]
@@ -118,3 +120,41 @@ def test_evaluation_explains_every_rule(client):
 def test_static_assets_served(client):
     for path in ("/assets/app.js", "/assets/styles.css"):
         assert client.get(path).status_code == 200
+
+
+def test_derivation_rules_endpoint(client):
+    rows = client.get("/api/derivation-rules").get_json()
+    assert len(rows) == len(DERIVATION_RULES)
+    assert {"id", "conditions", "asserts", "note"} <= rows[0].keys()
+
+
+def test_inputs_endpoint_lists_everything_the_engine_reads(client):
+    data = client.get("/api/inputs").get_json()
+    assert "stiff_neck" in data["symptoms"] and "history_of_copd" in data["history"]
+    assert data["vitals"]["temperature"] == {"min": 30.0, "max": 45.0, "whole_number": False}
+
+
+def test_new_vitals_reach_the_engine(client):
+    body = {
+        "symptoms": {"confusion": True},
+        "vitals": {"temperature": 39.2, "heart_rate": 118, "respiratory_rate": 26, "systolic_bp": 92},
+    }
+    data = client.post("/api/triage", json=body).get_json()
+    assert data["rule_id"] == "R11"
+    assert [d["asserts"] for d in data["derivations"]][-1] == "sepsis_screen_positive"
+    assert "fever" in data["facts_from_vitals"]
+
+
+@pytest.mark.parametrize(
+    "vitals, message",
+    [
+        ({"temperature": 50}, "'vitals.temperature' must be between 30 and 45"),
+        ({"respiratory_rate": 20.5}, "'vitals.respiratory_rate' must be a whole number"),
+        ({"systolic_bp": "high"}, "'vitals.systolic_bp' must be a number"),
+        ({"systolic_bp": [120]}, "'vitals.systolic_bp' must be a number"),
+    ],
+)
+def test_new_vitals_validated(client, vitals, message):
+    res = client.post("/api/triage", json={"vitals": vitals})
+    assert res.status_code == 400
+    assert res.get_json()["error"] == message

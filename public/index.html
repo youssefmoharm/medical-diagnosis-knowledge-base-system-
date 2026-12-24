@@ -19,7 +19,7 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <p class="brand-name">MedTriage</p>
-        <p class="brand-sub">Forward-chaining triage over ten clinical rules</p>
+        <p class="brand-sub" id="brand-sub">Forward-chaining triage expert system</p>
       </div>
     </div>
 
@@ -33,6 +33,11 @@
         <span class="ch-label">Pleth</span>
         <canvas id="pleth" aria-hidden="true"></canvas>
         <div class="readout spo2"><span class="ro-label">SpO₂</span><output id="spo2-out">--</output><span class="ro-unit">%</span></div>
+      </div>
+      <div class="mini">
+        <div class="mini-ro nibp"><span class="ro-label">NIBP</span><output id="sbp-out">--</output><span class="ro-unit">mmHg</span></div>
+        <div class="mini-ro resp"><span class="ro-label">RESP</span><output id="rr-out">--</output><span class="ro-unit">/min</span></div>
+        <div class="mini-ro temp"><span class="ro-label">TEMP</span><output id="temp-out">--</output><span class="ro-unit">°C</span></div>
       </div>
     </div>
 
@@ -51,25 +56,12 @@
 
       <section class="panel">
         <h2><span class="step">02</span> Symptoms</h2>
-        <div id="symptoms" class="chips"></div>
+        <div id="symptoms" class="groups"></div>
       </section>
 
       <section class="panel">
         <h2><span class="step">03</span> Vitals</h2>
-        <div class="vital">
-          <label for="heart_rate">Heart rate</label>
-          <input id="heart_rate" name="heart_rate" type="number" inputmode="numeric" min="20" max="300" step="1" placeholder="—">
-          <span class="unit">bpm</span>
-          <input id="heart_rate_range" type="range" min="30" max="200" value="72" aria-label="Heart rate slider" tabindex="-1">
-          <p class="hint">Above 100 asserts <code>high_heart_rate</code></p>
-        </div>
-        <div class="vital">
-          <label for="spo2">SpO₂</label>
-          <input id="spo2" name="spo2" type="number" inputmode="numeric" min="50" max="100" step="1" placeholder="—">
-          <span class="unit">%</span>
-          <input id="spo2_range" type="range" min="70" max="100" value="98" aria-label="SpO2 slider" tabindex="-1">
-          <p class="hint">Below 94 asserts <code>low_oxygen_level</code></p>
-        </div>
+        <div id="vitals"></div>
       </section>
 
       <section class="panel">
@@ -100,12 +92,21 @@
 
       <section class="facts-row" id="facts" hidden></section>
 
+      <section class="chain" id="chain" hidden>
+        <div class="inference-head">
+          <h2>Forward chaining</h2>
+          <p id="chain-status" class="trace-status"></p>
+        </div>
+        <ol id="chain-steps" class="chain-steps"></ol>
+      </section>
+
       <section class="inference">
         <div class="inference-head">
           <h2>Inference trace</h2>
           <p id="trace-status" class="trace-status">loading rules…</p>
         </div>
         <ol id="rules" class="rules"></ol>
+        <button type="button" id="more-rules" class="more" hidden></button>
         <p class="legend"><span class="c met">met</span><span class="c">missing</span><span class="c not blocked">excluded fact present</span></p>
       </section>
 

@@ -15,13 +15,14 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict
 
 from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from knowledge_base import RULES
+from knowledge_base import DERIVATION_RULES, RULES
 from triage_api import triage
+from working_memory import HISTORY_FACTS, SYMPTOM_FACTS, VITAL_RANGES, check_vital
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
@@ -45,27 +46,14 @@ DISCLAIMER = (
     "Not medical advice. In an emergency, contact local emergency services."
 )
 
-# Frontend field name -> knowledge-base label (see working_memory.FACT_KEYS)
-SYMPTOM_FIELDS: Dict[str, str] = {
-    "fever": "Fever",
-    "cough": "Cough",
-    "fatigue": "Fatigue",
-    "shortness_of_breath": "Shortness of Breath",
-    "headache": "Headache",
-    "nausea": "Nausea",
-    "chest_pain": "Chest Pain",
-    "sore_throat": "Sore Throat",
-    "sweating": "Sweating",
-    "dizziness": "Dizziness",
-    "light_sensitivity": "Light Sensitivity",
-    "abdominal_pain": "Abdominal Pain",
+# API vital name -> (triage() keyword, working_memory.VITAL_RANGES key)
+VITAL_FIELDS: Dict[str, str] = {
+    "heart_rate": "heart_rate",
+    "spo2": "oxygen_level",
+    "temperature": "temperature",
+    "respiratory_rate": "respiratory_rate",
+    "systolic_bp": "systolic_bp",
 }
-HISTORY_FIELDS: Dict[str, str] = {
-    "history_of_asthma": "History of Asthma",
-    "history_of_heart_disease": "History of Heart Disease",
-}
-HEART_RATE_RANGE = (20, 300)
-SPO2_RANGE = (50, 100)
 
 
 class ValidationError(ValueError):
@@ -77,7 +65,7 @@ def _error(message: str, status: int):
 
 
 def _parse_flags(raw: Any, fields: Dict[str, str], section: str) -> Dict[str, bool]:
-    """Convert ``{"fever": true}`` into ``{"Fever": True}``. Unknown keys are ignored."""
+    """Keep the true flags from ``{"fever": true, ...}``. Unknown keys are ignored."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -89,26 +77,15 @@ def _parse_flags(raw: Any, fields: Dict[str, str], section: str) -> Dict[str, bo
         if not isinstance(value, bool):
             raise ValidationError(f"'{section}.{key}' must be true or false")
         if value:
-            parsed[fields[key]] = True
+            parsed[key] = True
     return parsed
 
 
-def _parse_number(raw: Any, name: str, bounds: Tuple[int, int]) -> int | None:
-    if raw is None or raw == "":
-        return None
-    # bool is a subclass of int; reject it explicitly.
-    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
-        raise ValidationError(f"'{name}' must be a number")
+def _parse_vital(raw: Any, api_name: str) -> Any:
     try:
-        number = float(raw)
-    except ValueError:
-        raise ValidationError(f"'{name}' must be a number") from None
-    if not number.is_integer():
-        raise ValidationError(f"'{name}' must be a whole number")
-    low, high = bounds
-    if not low <= number <= high:
-        raise ValidationError(f"'{name}' must be between {low} and {high}")
-    return int(number)
+        return check_vital(VITAL_FIELDS[api_name], raw)
+    except ValueError as exc:
+        raise ValidationError(f"'vitals.{api_name}' {exc}") from None
 
 
 def parse_triage_request(body: Any) -> Dict[str, Any]:
@@ -119,16 +96,18 @@ def parse_triage_request(body: Any) -> Dict[str, Any]:
     vitals = body.get("vitals") or {}
     if not isinstance(vitals, dict):
         raise ValidationError("'vitals' must be an object")
-
+    vitals = dict(vitals)
     # The UI sends "spo2"; older clients sent "oxygen_level". Accept both.
-    spo2_raw = vitals.get("spo2", vitals.get("oxygen_level"))
+    if "spo2" not in vitals and "oxygen_level" in vitals:
+        vitals["spo2"] = vitals["oxygen_level"]
 
-    return {
-        "symptoms": _parse_flags(body.get("symptoms"), SYMPTOM_FIELDS, "symptoms"),
-        "background": _parse_flags(body.get("history"), HISTORY_FIELDS, "history"),
-        "heart_rate": _parse_number(vitals.get("heart_rate"), "vitals.heart_rate", HEART_RATE_RANGE),
-        "oxygen_level": _parse_number(spo2_raw, "vitals.spo2", SPO2_RANGE),
+    kwargs: Dict[str, Any] = {
+        "symptoms": _parse_flags(body.get("symptoms"), SYMPTOM_FACTS, "symptoms"),
+        "background": _parse_flags(body.get("history"), HISTORY_FACTS, "history"),
     }
+    for api_name, kwarg in VITAL_FIELDS.items():
+        kwargs[kwarg] = _parse_vital(vitals.get(api_name), api_name)
+    return kwargs
 
 
 @app.get("/")
@@ -144,7 +123,9 @@ def assets(name: str):
 
 @app.get("/api/health")
 def health():
-    return jsonify({"status": "healthy", "service": "medtriage", "rules": len(RULES)})
+    return jsonify(
+        {"status": "healthy", "service": "medtriage", "rules": len(RULES), "derivation_rules": len(DERIVATION_RULES)}
+    )
 
 
 @app.get("/api/rules")
@@ -159,9 +140,41 @@ def get_rules():
                 "excluded_conditions": rule.excluded_conditions,
                 "confidence": rule.confidence,
                 "action": rule.action,
+                "category": rule.category,
             }
             for rule in RULES
         ]
+    )
+
+
+@app.get("/api/derivation-rules")
+def get_derivation_rules():
+    return jsonify(
+        [
+            {
+                "id": rule.rule_id,
+                "conditions": rule.conditions,
+                "excluded_conditions": rule.excluded_conditions,
+                "asserts": rule.asserts,
+                "note": rule.note,
+            }
+            for rule in DERIVATION_RULES
+        ]
+    )
+
+
+@app.get("/api/inputs")
+def get_inputs():
+    """The findings and vitals the engine understands, for building a client form."""
+    return jsonify(
+        {
+            "symptoms": SYMPTOM_FACTS,
+            "history": HISTORY_FACTS,
+            "vitals": {
+                name: {"min": VITAL_RANGES[key][0], "max": VITAL_RANGES[key][1], "whole_number": VITAL_RANGES[key][2]}
+                for name, key in VITAL_FIELDS.items()
+            },
+        }
     )
 
 
@@ -191,6 +204,8 @@ def run_triage():
             # Structured fields for API clients
             "status": result["status"],
             "active_facts": result["active_facts"],
+            "facts_from_vitals": result["facts_from_vitals"],
+            "derivations": result["derivations"],
             "evaluation": result["evaluation"],
             "disclaimer": DISCLAIMER,
         }

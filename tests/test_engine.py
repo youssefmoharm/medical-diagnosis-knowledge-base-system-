@@ -9,7 +9,7 @@ from working_memory import WorkingMemory
 
 def test_rule_ids_are_unique():
     ids = [r.rule_id for r in RULES]
-    assert len(ids) == len(set(ids)) == 10
+    assert len(ids) == len(set(ids))
 
 
 @pytest.mark.parametrize("rule", RULES, ids=lambda r: r.rule_id)

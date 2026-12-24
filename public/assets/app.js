@@ -1,24 +1,39 @@
-// MedTriage UI. Plain ES module, no build step. Talks to /api/rules and /api/triage.
+// MedTriage UI. Plain ES module, no build step.
+// Talks to /api/rules, /api/derivation-rules and /api/triage.
 
-const SYMPTOMS = [
-  ["fever", "Fever"], ["cough", "Cough"], ["fatigue", "Fatigue"],
-  ["shortness_of_breath", "Short of breath"], ["headache", "Headache"], ["nausea", "Nausea"],
-  ["chest_pain", "Chest pain"], ["sore_throat", "Sore throat"], ["sweating", "Sweating"],
-  ["dizziness", "Dizziness"], ["light_sensitivity", "Light sensitivity"], ["abdominal_pain", "Abdominal pain"],
+const SYMPTOM_GROUPS = [
+  ["General", [["fever", "Fever"], ["fatigue", "Fatigue"], ["body_aches", "Body aches"], ["sweating", "Sweating"],
+    ["dizziness", "Dizziness"], ["fainting", "Fainting"], ["confusion", "Confusion"], ["rash", "Rash"]]],
+  ["Breathing", [["cough", "Cough"], ["shortness_of_breath", "Short of breath"], ["wheezing", "Wheezing"],
+    ["sore_throat", "Sore throat"], ["runny_nose", "Runny nose"]]],
+  ["Heart & circulation", [["chest_pain", "Chest pain"], ["palpitations", "Palpitations"], ["leg_swelling", "Leg swelling"]]],
+  ["Brain & nerves", [["headache", "Headache"], ["light_sensitivity", "Light sensitivity"], ["stiff_neck", "Stiff neck"],
+    ["facial_droop", "Facial droop"], ["arm_weakness", "Arm weakness"], ["speech_difficulty", "Slurred speech"]]],
+  ["Stomach & urine", [["nausea", "Nausea"], ["vomiting", "Vomiting"], ["diarrhea", "Diarrhoea"], ["abdominal_pain", "Abdominal pain"],
+    ["painful_urination", "Painful urination"], ["frequent_urination", "Frequent urination"], ["flank_pain", "Flank pain"]]],
 ];
 const HISTORY = [
-  ["history_of_asthma", "Asthma"],
-  ["history_of_heart_disease", "Heart disease"],
+  ["history_of_asthma", "Asthma"], ["history_of_copd", "COPD"], ["history_of_heart_disease", "Heart disease"],
+  ["history_of_diabetes", "Diabetes"], ["recent_immobility", "Recent surgery / bed rest"],
+];
+// key: [label, unit, min, max, step, slider min, slider max, slider default, hint]
+const VITALS = [
+  ["heart_rate", "Heart rate", "bpm", 20, 300, 1, 30, 200, 72, "> 100 high_heart_rate · < 50 low_heart_rate"],
+  ["spo2", "SpO₂", "%", 50, 100, 1, 70, 100, 98, "< 94 low_oxygen_level"],
+  ["temperature", "Temperature", "°C", 30, 45, 0.1, 32, 42, 37, "≥ 38 fever · < 35 hypothermia"],
+  ["respiratory_rate", "Resp. rate", "/min", 4, 60, 1, 6, 40, 16, "≥ 22 rapid_breathing"],
+  ["systolic_bp", "Systolic BP", "mmHg", 50, 260, 1, 60, 230, 120, "≤ 100 low_blood_pressure · ≥ 180 severe_hypertension"],
 ];
 const EXAMPLES = [
-  { label: "Cough and sore throat", symptoms: ["cough", "sore_throat"] },
-  { label: "Flu or COVID-19?", symptoms: ["fever", "cough", "fatigue", "shortness_of_breath"], heart_rate: 95, spo2: 96 },
-  { label: "Chest pain, cardiac history", symptoms: ["chest_pain", "sweating", "dizziness"], heart_rate: 130, history: ["history_of_heart_disease"] },
-  { label: "Breathless, low SpO₂", symptoms: ["shortness_of_breath"], spo2: 88 },
-  { label: "Headache, nausea, fever", symptoms: ["headache", "nausea", "fever"] },
-  { label: "Fatigue only", symptoms: ["fatigue"] },
+  { label: "Fever, confused, fast breathing", symptoms: ["confusion"], temperature: 39.2, heart_rate: 118, respiratory_rate: 26, systolic_bp: 92 },
+  { label: "Face droop, slurred speech", symptoms: ["facial_droop", "speech_difficulty"], systolic_bp: 168 },
+  { label: "Fever, headache, stiff neck", symptoms: ["headache", "stiff_neck", "light_sensitivity"], temperature: 39.0 },
+  { label: "Swollen leg after surgery, breathless", symptoms: ["leg_swelling", "shortness_of_breath"], history: ["recent_immobility"], heart_rate: 112, spo2: 93 },
+  { label: "Chest pain, cardiac history", symptoms: ["chest_pain", "sweating", "dizziness"], history: ["history_of_heart_disease"], heart_rate: 130 },
+  { label: "Asthma, wheezy, low SpO₂", symptoms: ["wheezing", "shortness_of_breath", "cough"], history: ["history_of_asthma"], spo2: 91, respiratory_rate: 24 },
+  { label: "Vomiting and diarrhoea, dizzy", symptoms: ["vomiting", "diarrhea", "dizziness"], heart_rate: 104 },
+  { label: "Cough and sore throat", symptoms: ["cough", "sore_throat", "runny_nose"], temperature: 37.2 },
 ];
-const DERIVED = new Set(["high_heart_rate", "low_oxygen_level"]);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -37,11 +52,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, REDUCED ? 0 : ms));
 const urgencyClass = (u) => "u-" + (["Critical", "High", "Medium", "Low"].includes(u) ? u.toLowerCase() : "none");
 
 let RULES = [];
+let DERIVATIONS = [];
 let running = false;
 
 /* ── vitals monitor ─────────────────────────────────────── */
 
-const vitals = { hr: null, spo2: null };
+const vitals = { heart_rate: null, spo2: null, temperature: null, respiratory_rate: null, systolic_bp: null };
 
 // One heartbeat, phase 0..1 -> amplitude (P wave, QRS complex, T wave).
 function ecgWave(p) {
@@ -91,8 +107,8 @@ function makeChannel(canvas, wave, color, getRate) {
 }
 
 function startMonitor() {
-  const ecg = makeChannel($("#ecg"), ecgWave, "#5fe08a", () => ({ rate: vitals.hr ?? 72, live: vitals.hr !== null }));
-  const pleth = makeChannel($("#pleth"), plethWave, "#59c7f2", () => ({ rate: vitals.hr ?? 72, live: vitals.spo2 !== null }));
+  const ecg = makeChannel($("#ecg"), ecgWave, "#5fe08a", () => ({ rate: vitals.heart_rate ?? 72, live: vitals.heart_rate !== null }));
+  const pleth = makeChannel($("#pleth"), plethWave, "#59c7f2", () => ({ rate: vitals.heart_rate ?? 72, live: vitals.spo2 !== null }));
   if (REDUCED) { ecg(3); pleth(3); return; }
   let last = performance.now();
   const tick = (now) => {
@@ -105,36 +121,56 @@ function startMonitor() {
 }
 
 function updateReadouts() {
-  const hrOut = $("#hr-out"), spOut = $("#spo2-out");
-  hrOut.textContent = vitals.hr ?? "--";
-  spOut.textContent = vitals.spo2 ?? "--";
-  hrOut.parentElement.classList.toggle("alarm", vitals.hr !== null && vitals.hr > 100);
-  spOut.parentElement.classList.toggle("alarm", vitals.spo2 !== null && vitals.spo2 < 94);
+  const show = (id, value, alarm) => {
+    const out = $(id);
+    out.textContent = value ?? "--";
+    out.parentElement.classList.toggle("alarm", value !== null && alarm(value));
+  };
+  show("#hr-out", vitals.heart_rate, (v) => v > 100 || v < 50);
+  show("#spo2-out", vitals.spo2, (v) => v < 94);
+  show("#sbp-out", vitals.systolic_bp, (v) => v <= 100 || v >= 180);
+  show("#rr-out", vitals.respiratory_rate, (v) => v >= 22);
+  show("#temp-out", vitals.temperature === null ? null : vitals.temperature.toFixed(1), (v) => v >= 38 || v < 35);
 }
 
-function bindVital(numId, rangeId, key, [lo, hi]) {
-  const num = $("#" + numId), range = $("#" + rangeId), box = num.closest(".vital");
-  const sync = () => {
-    const raw = num.value.trim();
-    const v = raw === "" ? null : Number(raw);
-    const ok = v === null || (Number.isInteger(v) && v >= lo && v <= hi);
-    num.classList.toggle("bad", !ok);
-    vitals[key] = ok ? v : null;
-    box.classList.toggle("unset", v === null);
-    if (ok && v !== null) range.value = v;
-    updateReadouts();
-  };
-  num.addEventListener("input", sync);
-  range.addEventListener("input", () => { num.value = range.value; sync(); });
-  return sync;
+function renderVitals() {
+  const box = $("#vitals");
+  return VITALS.map(([key, label, unit, lo, hi, step, smin, smax, sdef, hint]) => {
+    const num = el("input", { id: key, name: key, type: "number", inputmode: step < 1 ? "decimal" : "numeric", min: lo, max: hi, step, placeholder: "—" });
+    const range = el("input", { type: "range", min: smin, max: smax, step, value: sdef, "aria-label": `${label} slider`, tabindex: "-1" });
+    const row = el("div", { class: "vital unset" },
+      el("label", { for: key }, label), num, el("span", { class: "unit" }, unit), range,
+      el("p", { class: "hint" }, hint));
+    box.append(row);
+    const sync = () => {
+      const raw = num.value.trim();
+      const v = raw === "" ? null : Number(raw);
+      const ok = v === null || (Number.isFinite(v) && v >= lo && v <= hi && (step < 1 || Number.isInteger(v)));
+      num.classList.toggle("bad", !ok);
+      vitals[key] = ok ? v : null;
+      row.classList.toggle("unset", v === null);
+      if (ok && v !== null) range.value = v;
+      updateReadouts();
+    };
+    num.addEventListener("input", sync);
+    range.addEventListener("input", () => { num.value = range.value; sync(); });
+    return sync;
+  });
 }
 
 /* ── intake form ────────────────────────────────────────── */
 
-function renderChips(container, items, group) {
-  for (const [key, label] of items) {
-    container.append(el("label", { class: "chip" }, el("input", { type: "checkbox", name: group, value: key }), el("span", {}, label)));
+function chip(key, label, group) {
+  return el("label", { class: "chip" }, el("input", { type: "checkbox", name: group, value: key }), el("span", {}, label));
+}
+
+function renderInputs() {
+  for (const [title, items] of SYMPTOM_GROUPS) {
+    $("#symptoms").append(el("div", { class: "group" },
+      el("p", { class: "group-title" }, title),
+      el("div", { class: "chips" }, ...items.map(([k, l]) => chip(k, l, "symptom")))));
   }
+  $("#history").append(...HISTORY.map(([k, l]) => chip(k, l, "history")));
 }
 
 function renderExamples(syncs) {
@@ -145,8 +181,7 @@ function renderExamples(syncs) {
       form.reset();
       const on = new Set([...(ex.symptoms || []), ...(ex.history || [])]);
       $$("input[type=checkbox]", form).forEach((b) => (b.checked = on.has(b.value)));
-      form.heart_rate.value = ex.heart_rate ?? "";
-      form.spo2.value = ex.spo2 ?? "";
+      for (const [key] of VITALS) form.elements[key].value = ex[key] ?? "";
       syncs.forEach((s) => s());
       setTimeout(() => $$(".case").forEach((c) => c.classList.toggle("active", c === btn)));
       run();
@@ -158,11 +193,10 @@ function renderExamples(syncs) {
 function readCase() {
   const form = $("#case");
   const flags = (group) => Object.fromEntries($$(`input[name=${group}]:checked`, form).map((b) => [b.value, true]));
-  const num = (input) => (input.value.trim() === "" ? null : Number(input.value));
   return {
     symptoms: flags("symptom"),
     history: flags("history"),
-    vitals: { heart_rate: num(form.heart_rate), spo2: num(form.spo2) },
+    vitals: Object.fromEntries(VITALS.map(([key]) => [key, vitals[key]])),
   };
 }
 
@@ -175,7 +209,7 @@ function ruleRow(rule) {
   return el("li", { class: `rule ${urgencyClass(rule.urgency)}`, "data-id": rule.id },
     el("span", { class: "r-id" }, rule.id),
     el("div", { class: "r-name" }, rule.diagnosis,
-      el("small", {}, el("b", {}, rule.urgency), ` · ${Math.round(rule.confidence * 100)}% confidence`)),
+      el("small", {}, el("b", {}, rule.urgency), ` · ${Math.round(rule.confidence * 100)}% · ${rule.category}`)),
     conds,
     el("div", { class: "r-res" }, el("span", { class: "r-text" }, "—"), el("span", { class: "r-bar" }, el("i"))),
   );
@@ -183,7 +217,17 @@ function ruleRow(rule) {
 
 function renderRules() {
   $("#rules").replaceChildren(...RULES.map(ruleRow));
-  $("#trace-status").textContent = `${RULES.length} rules loaded`;
+  $("#trace-status").textContent = `${RULES.length} diagnostic rules · ${DERIVATIONS.length} derivation rules`;
+  $("#brand-sub").textContent = `Forward chaining over ${RULES.length + DERIVATIONS.length} production rules`;
+}
+
+function setCollapsed(collapsed) {
+  const list = $("#rules"), more = $("#more-rules");
+  const hidden = $$(".rule.dim", list);
+  list.classList.toggle("collapsed", collapsed && hidden.length > 0);
+  more.hidden = hidden.length === 0;
+  more.textContent = collapsed ? `Show the ${hidden.length} rules that didn't fire` : "Hide rules that didn't fire";
+  more.setAttribute("aria-expanded", String(!collapsed));
 }
 
 // Animate list items from their old positions to their new DOM order.
@@ -201,6 +245,8 @@ function flip(list, reorder) {
 
 function resetTrace() {
   const list = $("#rules");
+  list.classList.remove("collapsed");
+  $("#more-rules").hidden = true;
   flip(list, () => {
     const byId = Object.fromEntries([...list.children].map((n) => [n.dataset.id, n]));
     list.append(...RULES.map((r) => byId[r.id]));
@@ -236,7 +282,7 @@ async function animateTrace(data) {
     if (ev.fired) { text.textContent = "fired"; res.classList.add("on"); row.classList.add("fired"); }
     else if (ev.blocked_by.length) { text.textContent = "blocked"; res.classList.add("blk"); }
     else text.textContent = `${ev.met.length} / ${rule.conditions.length}`;
-    await wait(110);
+    await wait(RULES.length > 20 ? 45 : 110);
     row.classList.remove("scan");
   }
 
@@ -258,11 +304,39 @@ async function animateTrace(data) {
   status.textContent = ranked.length
     ? `${ranked.length} of ${RULES.length} fired · ${data.rule_id} selected`
     : `0 of ${RULES.length} fired`;
-  await wait(350);
+  await wait(450);
+  setCollapsed(true);
 }
 
 /* ── verdict ────────────────────────────────────────────── */
 
+
+/* ── forward chaining ───────────────────────────────────── */
+
+async function animateChain(data) {
+  const box = $("#chain"), list = $("#chain-steps"), status = $("#chain-status");
+  list.replaceChildren();
+  if (!data.derivations.length) { box.hidden = true; return; }
+  box.hidden = false;
+  const cycles = Math.max(...data.derivations.map((d) => d.cycle));
+  status.textContent = `${data.derivations.length} fact(s) derived in ${cycles} cycle(s)`;
+  for (let c = 1; c <= cycles; c++) {
+    const steps = data.derivations.filter((d) => d.cycle === c);
+    const items = el("div", { class: "cycle-items" });
+    list.append(el("li", { class: "cycle" }, el("span", { class: "cycle-n" }, `cycle ${c}`), items));
+    for (const d of steps) {
+      const note = DERIVATIONS.find((r) => r.id === d.rule_id)?.note ?? "";
+      const lhs = el("span", { class: "lhs" });
+      d.conditions.forEach((cond, i) => lhs.append(i ? el("span", { class: "and" }, "∧") : "", el("span", { class: "c met" }, cond)));
+      items.append(el("div", { class: "step-row" },
+        el("span", { class: "d-id" }, d.rule_id), lhs, el("span", { class: "arrow" }, "→"),
+        el("span", { class: "c derived" }, d.asserts), el("span", { class: "d-note" }, note)));
+      await wait(180);
+    }
+  }
+  status.textContent += " · no rule adds anything new, chaining stops";
+  await wait(250);
+}
 function countUp(node, to) {
   if (REDUCED) { node.textContent = to; return; }
   const start = performance.now(), dur = 1100;
@@ -289,6 +363,7 @@ function showPending() {
   $("#g-num").textContent = "–";
   $("#facts").hidden = true;
   $("#explain").hidden = true;
+  $("#chain").hidden = true;
 }
 
 function showVerdict(data) {
@@ -315,12 +390,13 @@ function showVerdict(data) {
   facts.hidden = false;
   facts.replaceChildren("Working memory");
   if (!data.active_facts.length) facts.append(el("span", {}, "is empty"));
-  data.active_facts.forEach((f, i) =>
-    facts.append(el("span", {
-      class: "fact" + (DERIVED.has(f) ? " derived" : ""),
-      style: `animation-delay:${i * 60}ms`,
-      title: DERIVED.has(f) ? "derived from vitals" : "",
-    }, f)));
+  const fromVitals = new Set(data.facts_from_vitals);
+  const fromRules = new Set(data.derivations.map((d) => d.asserts));
+  data.active_facts.forEach((f, i) => {
+    const kind = fromRules.has(f) ? " by-rule" : fromVitals.has(f) ? " by-vitals" : "";
+    const title = fromRules.has(f) ? "derived by a rule" : fromVitals.has(f) ? "from vital signs" : "reported";
+    facts.append(el("span", { class: "fact" + kind, style: `animation-delay:${i * 50}ms`, title }, f));
+  });
 }
 
 function showExplain(data) {
@@ -353,8 +429,9 @@ async function run() {
   if (running) return;
   const err = $("#form-error");
   err.textContent = "";
-  if ($$(".vital input.bad").length) {
-    err.textContent = "Heart rate must be 20–300 and SpO₂ 50–100 (whole numbers).";
+  const bad = $$(".vital input.bad").map((i) => i.closest(".vital").querySelector("label").textContent);
+  if (bad.length) {
+    err.textContent = `Check ${bad.join(", ")}: the value is outside the accepted range.`;
     return;
   }
   running = true;
@@ -370,6 +447,7 @@ async function run() {
     if (!res.ok) throw new Error(data.error || `Request failed (HTTP ${res.status})`);
     showPending();
     if (matchMedia("(max-width: 1080px)").matches) $("#verdict").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" });
+    await animateChain(data);
     await animateTrace(data);
     showVerdict(data);
     showExplain(data);
@@ -382,12 +460,8 @@ async function run() {
 }
 
 async function init() {
-  renderChips($("#symptoms"), SYMPTOMS, "symptom");
-  renderChips($("#history"), HISTORY, "history");
-  const syncs = [
-    bindVital("heart_rate", "heart_rate_range", "hr", [20, 300]),
-    bindVital("spo2", "spo2_range", "spo2", [50, 100]),
-  ];
+  renderInputs();
+  const syncs = renderVitals();
   syncs.forEach((s) => s());
   renderExamples(syncs);
   startMonitor();
@@ -401,11 +475,16 @@ async function init() {
     });
     $("#form-error").textContent = "";
   });
+  $("#more-rules").addEventListener("click", () => setCollapsed(!$("#rules").classList.contains("collapsed")));
 
   try {
-    const res = await fetch("/api/rules");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    RULES = await res.json();
+    const [rules, derivations] = await Promise.all(["/api/rules", "/api/derivation-rules"].map(async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }));
+    RULES = rules;
+    DERIVATIONS = derivations;
     renderRules();
   } catch (e) {
     $("#trace-status").textContent = `could not load rules: ${e.message}`;
