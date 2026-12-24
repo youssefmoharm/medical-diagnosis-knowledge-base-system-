@@ -60,3 +60,11 @@ Vercel serves `public/` from its CDN and runs the Flask app from `app.py` as a P
 - The rule base is broader now but still far from complete; plenty of common presentations have no rule.
 - Facts are true/false only; severity, duration and onset aren't modelled.
 - Confidence values are fixed per rule, not calibrated probabilities.
+
+## My role
+
+I built this on my own. I used an AI coding assistant (Claude) along the way, as the commit history shows.
+
+## Licence
+
+[MIT](LICENSE)
